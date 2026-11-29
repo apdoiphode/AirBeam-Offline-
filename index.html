@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AirBeam Offline — Optical Air-Gapped Transfer</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#06b6d4">
+<link rel="icon" href="./icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icon-512.png">
+<style>
+  :root {
+    --bg: #0b1120;
+    --card: #111827;
+    --border: #1e293b;
+    --accent: #06b6d4;
+    --accent-bright: #22d3ee;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --ok: #10b981;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body {
+    background: radial-gradient(circle at top right, #0f172a, var(--bg) 60%);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 20px 14px 36px;
+  }
+  .container { width: 100%; max-width: 720px; }
+  header { text-align: center; margin-bottom: 20px; }
+  header h1 {
+    font-size: 1.85rem;
+    background: linear-gradient(90deg, #38bdf8, #06b6d4);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p { color: var(--muted); font-size: 0.88rem; margin-top: 5px; }
+  .badge {
+    display: inline-block; margin-top: 8px; padding: 3px 10px;
+    border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+    background: rgba(6, 182, 212, 0.12); color: var(--accent);
+    border: 1px solid rgba(6, 182, 212, 0.3);
+  }
+  .tabs, .mode-switch {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;
+  }
+  .mode-switch { margin-bottom: 12px; }
+  .tab-btn, .mode-btn {
+    padding: 11px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card); color: var(--muted); font-size: 0.92rem;
+    font-weight: 600; cursor: pointer; transition: 0.2s;
+  }
+  .mode-btn { padding: 9px; font-size: 0.85rem; background: #0f172a; }
+  .tab-btn.active, .mode-btn.active {
+    background: rgba(6, 182, 212, 0.14); color: var(--accent-bright);
+    border-color: var(--accent);
+  }
+  .panel {
+    display: none; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+  }
+  .panel.active { display: block; }
+  label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+  .field { margin-bottom: 15px; }
+  input[type="file"], input[type="password"], select, textarea {
+    width: 100%; background: #0f172a; color: var(--text);
+    border: 1px solid #334155; border-radius: 8px; padding: 10px 12px;
+    font-size: 0.94rem; outline: none;
+  }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+  textarea { min-height: 100px; resize: vertical; line-height: 1.45; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btn-primary {
+    width: 100%; padding: 13px; border: none; border-radius: 10px;
+    background: linear-gradient(90deg, #0284c7, #06b6d4); color: #04131c;
+    font-size: 0.98rem; font-weight: 700; cursor: pointer;
+  }
+  .btn-secondary {
+    padding: 9px 14px; border: 1px solid var(--accent);
+    background: rgba(6, 182, 212, 0.1); color: var(--accent-bright);
+    border-radius: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+  }
+  .btn-danger {
+    padding: 9px 14px; border: 1px solid var(--err);
+    background: rgba(239, 68, 68, 0.12); color: #f87171;
+    border-radius: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer;
+  }
+  .status {
+    margin-top: 12px; padding: 10px 13px; border-radius: 8px;
+    font-size: 0.86rem; display: none; line-height: 1.4;
+  }
+  .status.ok { display: block; background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+  .status.err { display: block; background: rgba(239,68,68,0.12); color: #f87171; border: 1px solid rgba(239,68,68,0.35); }
+
+  /* Sender QR Stage */
+  #beam-stage { display: none; margin-top: 18px; text-align: center; }
+  .qr-wrapper {
+    display: inline-block; background: #ffffff; padding: 10px;
+    border-radius: 12px; box-shadow: 0 0 28px rgba(6, 182, 212, 0.25);
+  }
+  #qr-canvas { display: block; width: 290px; height: 290px; max-width: 78vw; max-height: 78vw; }
+  .beam-hud {
+    margin-top: 12px; font-size: 0.9rem; font-weight: 600; color: var(--accent-bright);
+  }
+  .beam-controls {
+    display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px;
+  }
+
+  /* Receiver Camera Stage */
+  .cam-box {
+    position: relative; width: 100%; max-width: 380px; margin: 14px auto;
+    border-radius: 12px; overflow: hidden; border: 2px solid var(--accent);
+    background: #000; display: none;
+  }
+  #cam-video { width: 100%; display: block; }
+  .scan-line {
+    position: absolute; left: 8%; right: 8%; height: 2px; top: 50%;
+    background: var(--accent-bright); box-shadow: 0 0 12px var(--accent);
+    animation: scanAnim 2s infinite ease-in-out;
+  }
+  @keyframes scanAnim { 0%,100% { top: 20%; } 50% { top: 80%; } }
+  .progress-wrap { display: none; margin-top: 14px; }
+  .progress-meta {
+    display: flex; justify-content: space-between; font-size: 0.84rem;
+    color: var(--muted); margin-bottom: 6px;
+  }
+  .progress-track {
+    width: 100%; height: 8px; background: #1e293b; border-radius: 6px; overflow: hidden;
+  }
+  .progress-fill { height: 100%; width: 0%; background: var(--ok); transition: width 0.15s; }
+  .chunk-grid {
+    display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px;
+  }
+  .chunk-cell {
+    width: 14px; height: 14px; border-radius: 3px; background: #1e293b;
+    border: 1px solid #334155; transition: background 0.15s;
+  }
+  .chunk-cell.got { background: var(--ok); border-color: #34d399; }
+
+  .result-box { display: none; margin-top: 16px; }
+  .file-card {
+    background: #0f172a; border: 1px solid #334155; border-radius: 10px;
+    padding: 14px; display: flex; justify-content: space-between;
+    align-items: center; flex-wrap: wrap; gap: 10px;
+  }
+  footer { text-align: center; margin-top: 18px; font-size: 0.76rem; color: #64748b; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>AirBeam Offline</h1>
+    <p>इंटरनेट व ब्लूटूथशिवाय कॅमेऱ्यातून डेटा ट्रान्सफर (Air-Gapped QR Stream)</p>
+    <span class="badge">100% Offline • Airplane Mode Ready • SHA-256 Verified</span>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('send')">📤 Send (पाठवा)</button>
+    <button class="tab-btn" onclick="switchTab('recv')">📥 Receive (घ्या)</button>
+  </div>
+
+  <!-- SEND PANEL -->
+  <div id="panel-send" class="panel active">
+    <div class="field">
+      <label>१. काय पाठवायचे आहे ते निवडा</label>
+      <div class="mode-switch">
+        <button type="button" class="mode-btn active" id="mode-text" onclick="switchSendMode('text')">📝 मजकूर (Text)</button>
+        <button type="button" class="mode-btn" id="mode-file" onclick="switchSendMode('file')">📎 छोटी फाईल (≤ 40 KB)</button>
+      </div>
+      <div id="send-text-wrap">
+        <textarea id="send-text" placeholder="येथे मजकूर, पासवर्ड्स, कोड किंवा मराठी संदेश लिहा..."></textarea>
+      </div>
+      <div id="send-file-wrap" style="display:none;">
+        <input type="file" id="send-file">
+      </div>
+    </div>
+
+    <div class="field">
+      <label>२. पर्यायी पासवर्ड लॉक (AES-256 — रिकामे ठेवल्यास पासवर्डशिवाय)</label>
+      <input type="password" id="send-pass" placeholder="पर्यायी पासवर्ड (Optional)">
+    </div>
+
+    <div class="field row-2">
+      <div>
+        <label>स्पीड (FPS)</label>
+        <select id="beam-fps" onchange="updateBeamSpeed()">
+          <option value="3">Slow (3 FPS — सोपे स्कॅन)</option>
+          <option value="6" selected>Medium (6 FPS — संतुलित)</option>
+          <option value="10">Fast (10 FPS — जलद)</option>
+        </select>
+      </div>
+      <div>
+        <label>QR घनता (Chunk Size)</label>
+        <select id="chunk-size">
+          <option value="110">Small (110B — जुन्या कॅमेऱ्यासाठी)</option>
+          <option value="180" selected>Medium (180B — सर्वोत्तम)</option>
+          <option value="260">Large (260B — कमी फ्रेम्स)</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="btn-primary" onclick="startBeam()">🚀 Start Optical Beam</button>
+    <div id="send-status" class="status"></div>
+
+    <div id="beam-stage">
+      <div class="qr-wrapper">
+        <canvas id="qr-canvas" width="360" height="360"></canvas>
+      </div>
+      <div class="beam-hud" id="beam-hud">Frame 1 / 1</div>
+      <div class="beam-controls">
+        <button class="btn-secondary" onclick="stepFrame(-1)">⏮️ मागील</button>
+        <button class="btn-secondary" id="pause-btn" onclick="togglePause()">⏸️ थांबवा</button>
+        <button class="btn-secondary" onclick="stepFrame(1)">⏭️ पुढील</button>
+        <button class="btn-danger" onclick="stopBeam()">⏹️ बंद करा</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RECEIVE PANEL -->
+  <div id="panel-recv" class="panel">
+    <div class="field" style="display:flex; gap:10px; flex-wrap:wrap;">
+      <button class="btn-primary" style="flex:1;" id="cam-btn" onclick="toggleCamera()">📷 कॅमेरा सुरू करा (Scan)</button>
+    </div>
+
+    <div class="field">
+      <label>किंवा QR स्क्रीनशॉट / फोटोमधून स्कॅन करा (Fallback):</label>
+      <input type="file" id="fallback-img" accept="image/*" onchange="scanImageFile(this)">
+    </div>
+
+    <div id="cam-box" class="cam-box">
+      <video id="cam-video" playsinline muted></video>
+      <div class="scan-line"></div>
+    </div>
+
+    <div id="recv-progress" class="progress-wrap">
+      <div class="progress-meta">
+        <span id="recv-count">स्कॅन झाले: 0 / 0</span>
+        <span id="recv-pct">0%</span>
+      </div>
+      <div class="progress-track"><div id="recv-fill" class="progress-fill"></div></div>
+      <div id="chunk-grid" class="chunk-grid"></div>
+    </div>
+
+    <div id="recv-status" class="status"></div>
+
+    <!-- Password Prompt if Encrypted -->
+    <div id="decrypt-box" class="result-box">
+      <label>हा डेटा AES-256 पासवर्डने लॉक आहे. पासवर्ड टाका:</label>
+      <input type="password" id="recv-pass" placeholder="पासवर्ड टाका">
+      <button class="btn-primary" style="margin-top:10px;" onclick="unlockReceivedPayload()">🔓 डिक्रिप्ट करा</button>
+    </div>
+
+    <!-- Text Result -->
+    <div id="recv-text-box" class="result-box">
+      <label>मिळालेला मजकूर (SHA-256 Verified ✅):</label>
+      <textarea id="recv-text" readonly></textarea>
+      <button class="btn-secondary" style="margin-top:8px;" onclick="copyReceivedText()">📋 कॉपी करा</button>
+    </div>
+
+    <!-- File Result -->
+    <div id="recv-file-box" class="result-box">
+      <label>मिळालेली फाईल (SHA-256 Verified ✅):</label>
+      <div class="file-card">
+        <div>
+          <strong id="recv-file-name">file.txt</strong>
+          <p id="recv-file-meta" style="font-size:0.8rem; color:var(--muted); margin-top:3px;"></p>
+        </div>
+        <button class="btn-secondary" onclick="downloadReceivedFile()">⬇️ डाउनलोड करा</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>टीप: चांगल्या वेगासाठी पाठवणाऱ्या फोनची स्क्रीन ब्राइटनेस 70-80% ठेवा आणि दोन्ही फोनमध्ये 15-20 सेमी अंतर ठेवा.</footer>
+</div>
+
+<script src="./qr_encoder.js"></script>
+<script>
+let sendMode = 'text';
+let qrFrames = [];
+let frameIdx = 0;
+let beamTimer = null;
+let isPaused = false;
+
+let camStream = null;
+let scanning = false;
+let barcodeDetector = null;
+let recvSession = null;
+let recvTotal = 0;
+let recvChunks = new Map();
+let pendingEncryptedBytes = null;
+let receivedFileObj = null;
+
+function formatBytes(b) {
+  if (b < 1024) return b + ' B';
+  return (b / 1024).toFixed(1) + ' KB';
+}
+
+function showStatus(id, msg, isErr = false) {
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status ' + (isErr ? 'err' : 'ok');
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach((b, i) => {
+    b.classList.toggle('active', (tab === 'send' && i === 0) || (tab === 'recv' && i === 1));
+  });
+  document.getElementById('panel-send').classList.toggle('active', tab === 'send');
+  document.getElementById('panel-recv').classList.toggle('active', tab === 'recv');
+  if (tab === 'send') stopCamera();
+  if (tab === 'recv') stopBeam();
+}
+
+function switchSendMode(mode) {
+  sendMode = mode;
+  document.getElementById('mode-text').classList.toggle('active', mode === 'text');
+  document.getElementById('mode-file').classList.toggle('active', mode === 'file');
+  document.getElementById('send-text-wrap').style.display = mode === 'text' ? 'block' : 'none';
+  document.getElementById('send-file-wrap').style.display = mode === 'file' ? 'block' : 'none';
+}
+
+// Base64 helpers for binary Uint8Array
+function u8ToB64(u8) {
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s);
+}
+function b64ToU8(b64) {
+  const s = atob(b64);
+  const u8 = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+  return u8;
+}
+
+// Gzip compression using native browser CompressionStream (if available)
+async function maybeCompress(bytes) {
+  if (typeof CompressionStream === 'undefined') return { compressed: false, bytes };
+  try {
+    const cs = new CompressionStream('gzip');
+    const writer = cs.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const out = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    return out.length < bytes.length ? { compressed: true, bytes: out } : { compressed: false, bytes };
+  } catch {
+    return { compressed: false, bytes };
+  }
+}
+
+async function maybeDecompress(bytes, isGzip) {
+  if (!isGzip) return bytes;
+  const ds = new DecompressionStream('gzip');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+// Crypto (SHA-256 + AES-256-GCM)
+async function sha256(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return new Uint8Array(hash);
+}
+
+async function deriveKey(password, salt) {
+  const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+async function aesEncrypt(plainBytes, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes));
+  const out = new Uint8Array(28 + cipher.length);
+  out.set(salt, 0);
+  out.set(iv, 16);
+  out.set(cipher, 28);
+  return out;
+}
+
+async function aesDecrypt(encBytes, password) {
+  const salt = encBytes.slice(0, 16);
+  const iv = encBytes.slice(16, 28);
+  const cipher = encBytes.slice(28);
+  const key = await deriveKey(password, salt);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher));
+}
+
+// Pack & Unpack inner payload (type 0 = text, type 1 = file)
+function packInner(type, dataBytes, name = '', mime = '') {
+  if (type === 0) {
+    const out = new Uint8Array(1 + dataBytes.length);
+    out[0] = 0;
+    out.set(dataBytes, 1);
+    return out;
+  }
+  const enc = new TextEncoder();
+  const nb = enc.encode(name);
+  const mb = enc.encode(mime || 'application/octet-stream');
+  const out = new Uint8Array(1 + 2 + nb.length + 2 + mb.length + dataBytes.length);
+  const dv = new DataView(out.buffer);
+  let off = 0;
+  out[off++] = 1;
+  dv.setUint16(off, nb.length, false); off += 2;
+  out.set(nb, off); off += nb.length;
+  dv.setUint16(off, mb.length, false); off += 2;
+  out.set(mb, off); off += mb.length;
+  out.set(dataBytes, off);
+  return out;
+}
+
+function unpackInner(bytes) {
+  const type = bytes[0];
+  if (type === 0) {
+    return { type: 'text', text: new TextDecoder().decode(bytes.slice(1)) };
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const dec = new TextDecoder();
+  let off = 1;
+  const nLen = dv.getUint16(off, false); off += 2;
+  const name = dec.decode(bytes.slice(off, off + nLen)); off += nLen;
+  const mLen = dv.getUint16(off, false); off += 2;
+  const mime = dec.decode(bytes.slice(off, off + mLen)); off += mLen;
+  return { type: 'file', name, mime, bytes: bytes.slice(off) };
+}
+
+// ==================== SENDER ====================
+async function startBeam() {
+  try {
+    stopBeam();
+    let inner;
+    if (sendMode === 'text') {
+      const txt = document.getElementById('send-text').value;
+      if (!txt) return showStatus('send-status', 'कृपया पाठवायचा मजकूर लिहा.', true);
+      inner = packInner(0, new TextEncoder().encode(txt));
+    } else {
+      const f = document.getElementById('send-file').files[0];
+      if (!f) return showStatus('send-status', 'कृपया पाठवायची फाईल निवडा.', true);
+      if (f.size > 60 * 1024) return showStatus('send-status', 'ऑप्टिकल ट्रान्सफरसाठी कृपया 60 KB पेक्षा लहान फाईल निवडा.', true);
+      const buf = new Uint8Array(await f.arrayBuffer());
+      inner = packInner(1, buf, f.name, f.type);
+    }
+
+    const comp = await maybeCompress(inner);
+    let body = comp.bytes;
+    let flags = comp.compressed ? 0x02 : 0x00;
+
+    const pass = document.getElementById('send-pass').value;
+    if (pass) {
+      body = await aesEncrypt(body, pass);
+      flags |= 0x01;
+    }
+
+    // Stream envelope: [1 byte flags] + [8 bytes SHA-256 checksum of body] + [body]
+    const digest = await sha256(body);
+    const stream = new Uint8Array(1 + 8 + body.length);
+    stream[0] = flags;
+    stream.set(digest.slice(0, 8), 1);
+    stream.set(body, 9);
+
+    const chunkSize = parseInt(document.getElementById('chunk-size').value, 10);
+    const total = Math.ceil(stream.length / chunkSize);
+    const sid = Math.random().toString(36).slice(2, 6).toUpperCase();
+
+    qrFrames = [];
+    for (let i = 0; i < total; i++) {
+      const slice = stream.slice(i * chunkSize, (i + 1) * chunkSize);
+      qrFrames.push(`AB1|${sid}|${i}|${total}|${u8ToB64(slice)}`);
+    }
+
+    frameIdx = 0;
+    isPaused = false;
+    document.getElementById('pause-btn').textContent = '⏸️ थांबवा';
+    document.getElementById('beam-stage').style.display = 'block';
+    showStatus('send-status', `Optical Beam सुरू! एकूण ${total} फ्रेम्स (${formatBytes(stream.length)}${comp.compressed ? ', Gzip कॉम्प्रेस्ड' : ''}). दुसऱ्या फोनने स्कॅन करा.`);
+
+    renderCurrentFrame();
+    if (total > 1) runBeamLoop();
+  } catch (err) {
+    showStatus('send-status', 'त्रुटी: ' + err.message, true);
+  }
+}
+
+function renderCurrentFrame() {
+  if (!qrFrames.length) return;
+  const canvas = document.getElementById('qr-canvas');
+  AirBeamQR.drawToCanvas(canvas, qrFrames[frameIdx], 4);
+  document.getElementById('beam-hud').textContent = `Frame ${frameIdx + 1} / ${qrFrames.length}`;
+}
+
+function runBeamLoop() {
+  clearInterval(beamTimer);
+  const fps = parseInt(document.getElementById('beam-fps').value, 10);
+  beamTimer = setInterval(() => {
+    if (!isPaused && qrFrames.length > 1) {
+      frameIdx = (frameIdx + 1) % qrFrames.length;
+      renderCurrentFrame();
+    }
+  }, Math.round(1000 / fps));
+}
+
+function updateBeamSpeed() {
+  if (beamTimer) runBeamLoop();
+}
+
+function togglePause() {
+  isPaused = !isPaused;
+  document.getElementById('pause-btn').textContent = isPaused ? '▶️ सुरू करा' : '⏸️ थांबवा';
+}
+
+function stepFrame(delta) {
+  if (!qrFrames.length) return;
+  isPaused = true;
+  document.getElementById('pause-btn').textContent = '▶️ सुरू करा';
+  frameIdx = (frameIdx + delta + qrFrames.length) % qrFrames.length;
+  renderCurrentFrame();
+}
+
+function stopBeam() {
+  clearInterval(beamTimer);
+  beamTimer = null;
+  document.getElementById('beam-stage').style.display = 'none';
+}
+
+// ==================== RECEIVER ====================
+function resetReceiver() {
+  recvSession = null;
+  recvTotal = 0;
+  recvChunks.clear();
+  pendingEncryptedBytes = null;
+  receivedFileObj = null;
+  document.getElementById('recv-progress').style.display = 'none';
+  document.getElementById('decrypt-box').style.display = 'none';
+  document.getElementById('recv-text-box').style.display = 'none';
+  document.getElementById('recv-file-box').style.display = 'none';
+  document.getElementById('chunk-grid').innerHTML = '';
+}
+
+async function ensureDetector() {
+  if (!('BarcodeDetector' in window)) {
+    throw new Error('या ब्राउझरमध्ये नेटिव्ह QR BarcodeDetector उपलब्ध नाही. कृपया Android Chrome किंवा इन्स्टॉल केलेले AirBeam APK वापरा.');
+  }
+  if (!barcodeDetector) {
+    barcodeDetector = new BarcodeDetector({ formats: ['qr_code'] });
+  }
+}
+
+async function toggleCamera() {
+  if (scanning) { stopCamera(); return; }
+  try {
+    await ensureDetector();
+    resetReceiver();
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    const video = document.getElementById('cam-video');
+    video.srcObject = camStream;
+    await video.play();
+    document.getElementById('cam-box').style.display = 'block';
+    document.getElementById('cam-btn').textContent = '⏹️ कॅमेरा बंद करा';
+    showStatus('recv-status', 'कॅमेरा सुरू आहे — पाठवणाऱ्या फोनच्या QR कोडसमोर धरा.');
+    scanning = true;
+    scanLoop();
+  } catch (err) {
+    showStatus('recv-status', 'कॅमेरा त्रुटी: ' + err.message, true);
+  }
+}
+
+function stopCamera() {
+  scanning = false;
+  if (camStream) {
+    camStream.getTracks().forEach(t => t.stop());
+    camStream = null;
+  }
+  document.getElementById('cam-box').style.display = 'none';
+  document.getElementById('cam-btn').textContent = '📷 कॅमेरा सुरू करा (Scan)';
+}
+
+async function scanLoop() {
+  if (!scanning) return;
+  const video = document.getElementById('cam-video');
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    try {
+      const codes = await barcodeDetector.detect(video);
+      for (const c of codes) {
+        if (c.rawValue) await handleQRString(c.rawValue);
+      }
+    } catch {}
+  }
+  if (scanning) requestAnimationFrame(scanLoop);
+}
+
+async function scanImageFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    await ensureDetector();
+    const bitmap = await createImageBitmap(file);
+    const codes = await barcodeDetector.detect(bitmap);
+    if (!codes.length) return showStatus('recv-status', 'या फोटोमध्ये कोणताही QR कोड सापडला नाही.', true);
+    for (const c of codes) {
+      if (c.rawValue) await handleQRString(c.rawValue);
+    }
+  } catch (err) {
+    showStatus('recv-status', 'स्कॅन त्रुटी: ' + err.message, true);
+  }
+  input.value = '';
+}
+
+async function handleQRString(raw) {
+  if (!raw.startsWith('AB1|')) return;
+  const parts = raw.split('|');
+  if (parts.length !== 5) return;
+  const sid = parts[1];
+  const idx = parseInt(parts[2], 10);
+  const total = parseInt(parts[3], 10);
+  const b64 = parts[4];
+
+  if (recvSession !== sid) {
+    recvSession = sid;
+    recvTotal = total;
+    recvChunks.clear();
+    const grid = document.getElementById('chunk-grid');
+    grid.innerHTML = '';
+    for (let i = 0; i < total; i++) {
+      const div = document.createElement('div');
+      div.className = 'chunk-cell';
+      div.id = `cell-${i}`;
+      grid.appendChild(div);
+    }
+    document.getElementById('recv-progress').style.display = 'block';
+  }
+
+  if (!recvChunks.has(idx)) {
+    recvChunks.set(idx, b64ToU8(b64));
+    const cell = document.getElementById(`cell-${idx}`);
+    if (cell) cell.classList.add('got');
+
+    const count = recvChunks.size;
+    const pct = Math.round((count / recvTotal) * 100);
+    document.getElementById('recv-count').textContent = `स्कॅन झाले: ${count} / ${recvTotal}`;
+    document.getElementById('recv-pct').textContent = `${pct}%`;
+    document.getElementById('recv-fill').style.width = `${pct}%`;
+
+    if (count === recvTotal) {
+      stopCamera();
+      await finalizeTransfer();
+    }
+  }
+}
+
+async function finalizeTransfer() {
+  try {
+    let totalLen = 0;
+    for (let i = 0; i < recvTotal; i++) totalLen += recvChunks.get(i).length;
+    const full = new Uint8Array(totalLen);
+    let off = 0;
+    for (let i = 0; i < recvTotal; i++) {
+      const c = recvChunks.get(i);
+      full.set(c, off);
+      off += c.length;
+    }
+
+    const flags = full[0];
+    const expectedHash = full.slice(1, 9);
+    const body = full.slice(9);
+    const actualHash = (await sha256(body)).slice(0, 8);
+
+    for (let i = 0; i < 8; i++) {
+      if (expectedHash[i] !== actualHash[i]) {
+        return showStatus('recv-status', 'SHA-256 तपासणी अयशस्वी! कृपया पुन्हा स्कॅन करा.', true);
+      }
+    }
+
+    const isEncrypted = (flags & 0x01) !== 0;
+    const isGzip = (flags & 0x02) !== 0;
+
+    if (isEncrypted) {
+      pendingEncryptedBytes = { body, isGzip };
+      document.getElementById('decrypt-box').style.display = 'block';
+      showStatus('recv-status', 'सर्व फ्रेम्स 100% अचूक मिळाल्या! डेटा पाहण्यासाठी पासवर्ड टाका.');
+    } else {
+      const inner = await maybeDecompress(body, isGzip);
+      displayFinalPayload(unpackInner(inner));
+    }
+  } catch (err) {
+    showStatus('recv-status', 'डेटा प्रोसेस त्रुटी: ' + err.message, true);
+  }
+}
+
+async function unlockReceivedPayload() {
+  try {
+    const pass = document.getElementById('recv-pass').value;
+    if (!pass) return showStatus('recv-status', 'कृपया पासवर्ड टाका.', true);
+    const plain = await aesDecrypt(pendingEncryptedBytes.body, pass);
+    const inner = await maybeDecompress(plain, pendingEncryptedBytes.isGzip);
+    document.getElementById('decrypt-box').style.display = 'none';
+    displayFinalPayload(unpackInner(inner));
+  } catch {
+    showStatus('recv-status', 'पासवर्ड चुकीचा आहे!', true);
+  }
+}
+
+function displayFinalPayload(res) {
+  if (res.type === 'text') {
+    document.getElementById('recv-text').value = res.text;
+    document.getElementById('recv-text-box').style.display = 'block';
+    showStatus('recv-status', 'यशस्वी! मजकूर 100% ऑफलाईन व अचूक प्राप्त झाला.');
+  } else {
+    receivedFileObj = res;
+    document.getElementById('recv-file-name').textContent = res.name;
+    document.getElementById('recv-file-meta').textContent = `आकार: ${formatBytes(res.bytes.length)} • प्रकार: ${res.mime}`;
+    document.getElementById('recv-file-box').style.display = 'block';
+    showStatus('recv-status', `यशस्वी! '${res.name}' फाईल अचूक प्राप्त झाली.`);
+  }
+}
+
+function copyReceivedText() {
+  const el = document.getElementById('recv-text');
+  el.select();
+  navigator.clipboard.writeText(el.value);
+  showStatus('recv-status', 'मजकूर क्लिपबोर्डवर कॉपी केला आहे!');
+}
+
+function downloadReceivedFile() {
+  if (!receivedFileObj) return;
+  const blob = new Blob([receivedFileObj.bytes], { type: receivedFileObj.mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = receivedFileObj.name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+</script>
+</body>
+</html>
